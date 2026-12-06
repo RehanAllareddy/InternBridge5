@@ -30,7 +30,6 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Analytics />
         <Routes>
           {/* Login has its own full-screen layout — no Navbar/Footer */}
           <Route path="/login" element={<Login />} />
@@ -58,8 +57,8 @@ function App() {
             />
           </Route>
         </Routes>
+        <Analytics />
       </AuthProvider>
-      <Analytics />
     </BrowserRouter>
   );
 }
