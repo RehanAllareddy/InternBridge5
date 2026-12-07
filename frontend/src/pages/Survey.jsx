@@ -1,51 +1,76 @@
-import React, { useState, useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, Check, RefreshCw, Sparkles } from 'lucide-react';
-import { INTERNSHIPS, FIELD_TAGS } from '../data/mock';
-import useEnterOnChange from '../hooks/useEnterOnChange';
-import useStaggerOnChange from '../hooks/useStaggerOnChange';
-import { hoverPulseIn, hoverPulseOut } from '../lib/motion';
+import { ArrowRight, ArrowLeft, Check, RefreshCw, Sparkles } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import PageWindow from '../components/os/PageWindow';
+import AppIcon, { CategoryIcon } from '../components/os/AppIcon';
+import OpportunityCard from '../components/opportunity/OpportunityCard';
+import { CATEGORIES, CATEGORY_BY_SLUG } from '../lib/categories';
+import { OPPORTUNITIES, COUNTS_BY_CATEGORY } from '../lib/opportunities';
+import { usePrefersReducedMotion } from '../context/SystemContext';
 
 const GRADES = [
-  { id: 'HS', label: 'High School' },
-  { id: 'College', label: 'College' },
-  { id: 'Any', label: "I'm flexible" },
+  { id: 'HS', label: 'High school', sub: 'Grades 9–12' },
+  { id: 'College', label: 'College', sub: 'Undergraduate' },
+  { id: 'Any', label: "I'm flexible", sub: 'Show me everything' },
 ];
-
 const LOCATION_PREFS = [
-  { id: 'Virtual', label: 'Virtual / Remote' },
-  { id: 'InPerson', label: 'In-Person' },
-  { id: 'Any', label: 'Either works' },
+  { id: 'Virtual', label: 'Remote', sub: 'Online or hybrid programs' },
+  { id: 'InPerson', label: 'In person', sub: 'On-site programs' },
+  { id: 'Any', label: 'Either works', sub: 'Maximum options' },
 ];
-
 const TIMING = [
-  { id: 'Rolling', label: 'Rolling / Open Now' },
-  { id: 'Deadline', label: 'Fixed Deadline' },
-  { id: 'Any', label: 'Any timing' },
+  { id: 'Rolling', label: 'Open now', sub: 'Rolling admissions' },
+  { id: 'Deadline', label: 'Fixed deadline', sub: 'Plan ahead' },
+  { id: 'Any', label: 'Any timing', sub: 'No preference' },
 ];
 
-function scoreInternship(i, prefs) {
+/** Same scoring as before, on the normalized fields. */
+function scoreOpportunity(o, prefs) {
   let score = 0;
-  if (prefs.interests.length === 0 || prefs.interests.includes(i.field)) score += 3;
-  // Grade
-  const grade = (i.grade || '').toLowerCase();
-  if (prefs.grade === 'HS' && grade.includes('hs')) score += 2;
-  else if (prefs.grade === 'College' && grade.includes('college')) score += 2;
+  if (prefs.interests.length === 0 || prefs.interests.includes(o.category)) score += 3;
+  if (prefs.grade === 'HS' && o.level === 'hs') score += 2;
+  else if (prefs.grade === 'College' && o.level === 'college') score += 2;
   else if (prefs.grade === 'Any') score += 1;
-  // Location
-  const isVirtual = i.location.toLowerCase().includes('virtual');
-  if (prefs.location === 'Virtual' && isVirtual) score += 2;
-  else if (prefs.location === 'InPerson' && !isVirtual) score += 2;
+  const online = o.mode !== 'in-person';
+  if (prefs.location === 'Virtual' && online) score += 2;
+  else if (prefs.location === 'InPerson' && o.mode !== 'remote') score += 2;
   else if (prefs.location === 'Any') score += 1;
-  // Timing
-  const isRolling = i.deadline.toLowerCase().includes('rolling');
-  if (prefs.timing === 'Rolling' && isRolling) score += 1;
-  else if (prefs.timing === 'Deadline' && !isRolling) score += 1;
+  const rolling = o.deadlineMonth == null;
+  if (prefs.timing === 'Rolling' && rolling) score += 1;
+  else if (prefs.timing === 'Deadline' && !rolling) score += 1;
   else if (prefs.timing === 'Any') score += 0.5;
+  if (o.linkKind === 'broken') score -= 3;
   return score;
 }
 
+function OptionCards({ options, value, onChange }) {
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {options.map((g) => {
+        const active = value === g.id;
+        return (
+          <button
+            key={g.id}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(g.id)}
+            className={`rounded-2xl border p-5 text-left transition-all ${active ? 'border-blue-600 bg-blue-600 text-white shadow-[0_10px_30px_-10px_rgba(37,99,235,0.7)]' : 'border-slate-200 bg-white text-slate-900 hover:border-slate-300 hover:shadow-sm'}`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[16px] font-semibold">{g.label}</span>
+              {active && <Check className="h-4 w-4" />}
+            </div>
+            <div className={`mt-1 text-[12.5px] ${active ? 'text-blue-100' : 'text-slate-500'}`}>{g.sub}</div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function Survey() {
+  const reduced = usePrefersReducedMotion();
   const [step, setStep] = useState(1);
   const [interests, setInterests] = useState([]);
   const [grade, setGrade] = useState('');
@@ -53,16 +78,15 @@ export default function Survey() {
   const [timing, setTiming] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
-  const toggleInterest = (t) => {
-    setInterests(prev => prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t]);
-  };
+  const toggleInterest = (t) => setInterests((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
 
   const matches = useMemo(() => {
     if (!submitted) return [];
     const prefs = { interests, grade, location, timing };
-    const scored = INTERNSHIPS.map(i => ({ ...i, _score: scoreInternship(i, prefs) }));
-    scored.sort((a, b) => b._score - a._score);
-    return scored.slice(0, 12);
+    return OPPORTUNITIES.map((o) => ({ o, s: scoreOpportunity(o, prefs) }))
+      .sort((a, b) => b.s - a.s || a.o.addedRank - b.o.addedRank)
+      .slice(0, 12)
+      .map((x) => x.o);
   }, [submitted, interests, grade, location, timing]);
 
   const reset = () => {
@@ -71,229 +95,100 @@ export default function Survey() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const canSubmit = interests.length > 0 && grade && location && timing;
-
-  const stepRef = useEnterOnChange([step, submitted]);
-  const matchesRef = useStaggerOnChange([matches], { staggerMs: 55 });
+  const canNext = { 1: interests.length > 0, 2: !!grade, 3: !!location, 4: !!timing }[step];
+  const icon = <AppIcon Icon={Sparkles} from="#3b82f6" to="#1e40af" size={20} />;
+  const anim = {
+    initial: reduced ? false : { opacity: 0, x: 24 },
+    animate: { opacity: 1, x: 0 },
+    exit: reduced ? { opacity: 0 } : { opacity: 0, x: -24 },
+    transition: { duration: 0.25, ease: [0.22, 1, 0.36, 1] },
+  };
 
   if (submitted) {
     return (
-      <div className="bg-[#f8fafc] text-slate-900">
-        <section ref={stepRef} className="max-w-7xl mx-auto px-6 lg:px-10 pt-16 pb-10">
-          <div className="text-[10px] tracking-[0.4em] uppercase text-slate-500 mb-4 inline-flex items-center gap-2">
-            <Sparkles className="w-3 h-3 text-blue-600" /> Your Matches
-          </div>
-          <h1 className="font-black uppercase tracking-tight leading-[0.9] text-[clamp(40px,7vw,88px)]">
-            <span className="block text-slate-900">Personalized</span>
-            <span className="block text-blue-600">Opportunities.</span>
-          </h1>
-          <p className="mt-6 max-w-2xl text-slate-600">Based on your interests, here are the top {matches.length} internships ranked for you.</p>
-          <div className="mt-6 flex flex-wrap gap-2">
-            {interests.map(t => (
-              <span key={t} className="px-3 py-1.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">{t}</span>
+      <PageWindow title="Match — your results" icon={icon}>
+        <div className="border-b border-slate-900/[0.06] px-5 py-7 sm:px-8" style={{ background: 'linear-gradient(120deg, #3b82f61a, #1e40af0d 60%, transparent)' }}>
+          <div className="eyebrow flex items-center gap-1.5"><Sparkles className="h-3 w-3 text-blue-600" /> Your matches</div>
+          <h1 className="mt-2 text-[26px] font-semibold tracking-tight text-slate-900 sm:text-[30px]">Top {matches.length} opportunities for you</h1>
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {interests.map((t) => (
+              <span key={t} className="chip h-7 bg-white pl-1 text-slate-700 ring-1 ring-slate-900/10"><CategoryIcon category={CATEGORY_BY_SLUG[t]} size={20} /> {CATEGORY_BY_SLUG[t].name}</span>
             ))}
-            <span className="px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">{grade === 'Any' ? 'Any grade' : grade}</span>
-            <span className="px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">{location === 'InPerson' ? 'In-Person' : location}</span>
-            <span className="px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200">{timing}</span>
+            <span className="chip h-7 bg-slate-100 text-slate-700">{GRADES.find((g) => g.id === grade)?.label}</span>
+            <span className="chip h-7 bg-slate-100 text-slate-700">{LOCATION_PREFS.find((g) => g.id === location)?.label}</span>
+            <span className="chip h-7 bg-slate-100 text-slate-700">{TIMING.find((g) => g.id === timing)?.label}</span>
           </div>
-          <div className="mt-6 flex gap-3">
-            <button onClick={reset} onMouseEnter={hoverPulseIn} onMouseLeave={hoverPulseOut} className="inline-flex items-center gap-2 border border-slate-300 text-slate-900 px-5 py-2.5 text-[11px] font-semibold tracking-[0.18em] uppercase rounded hover:border-slate-900 transition-colors">
-              <RefreshCw className="w-3.5 h-3.5" /> Retake Survey
-            </button>
-            <Link to="/internships" onMouseEnter={hoverPulseIn} onMouseLeave={hoverPulseOut} className="inline-flex items-center gap-2 bg-slate-900 text-white px-5 py-2.5 text-[11px] font-semibold tracking-[0.18em] uppercase rounded hover:bg-blue-600 transition-colors">
-              Browse All <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button type="button" onClick={reset} className="btn btn-outline"><RefreshCw className="h-4 w-4" /> Retake</button>
+            <Link to="/discover" className="btn btn-dark">Browse all <ArrowRight className="h-4 w-4" /></Link>
           </div>
-        </section>
-
-        <section className="max-w-7xl mx-auto px-6 lg:px-10 pb-24">
-          <div ref={matchesRef} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {matches.map((i, idx) => (
-              <a key={i.id} href={i.url} target="_blank" rel="noreferrer" onMouseEnter={hoverPulseIn} onMouseLeave={hoverPulseOut} className="reveal group rounded-xl border border-slate-200 bg-white p-6 hover:border-blue-500 hover:shadow-lg transition-all">
-                <div className="flex items-start justify-between">
-                  <div className="text-[10px] tracking-[0.3em] uppercase font-semibold text-blue-600">{i.field}</div>
-                  <div className="flex items-center gap-2">
-                    {idx < 3 && (
-                      <span className="text-[10px] tracking-[0.2em] uppercase font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">Top Match</span>
-                    )}
-                    <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-blue-600 transition-colors" />
-                  </div>
-                </div>
-                <div className="mt-3 text-lg font-bold text-slate-900 group-hover:text-blue-600">{i.title}</div>
-                <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-mono text-slate-500">
-                  <span>{i.location}</span>
-                  <span>{i.deadline}</span>
-                </div>
-                <div className="mt-2 text-[11px] text-slate-400 font-mono">Grade: {i.grade}</div>
-              </a>
-            ))}
-          </div>
-        </section>
-      </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 px-5 py-6 sm:grid-cols-2 sm:px-8 xl:grid-cols-3">
+          {matches.map((o, i) => (
+            <motion.div key={o.slug} initial={reduced ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: reduced ? 0 : i * 0.04, duration: 0.3 }} className="relative">
+              {i < 3 && <span className="absolute -top-2 right-3 z-10 chip bg-[#0b1f4d] font-semibold text-white shadow">Top match</span>}
+              <OpportunityCard opportunity={o} />
+            </motion.div>
+          ))}
+        </div>
+      </PageWindow>
     );
   }
 
   return (
-    <div className="bg-[#f8fafc] text-slate-900">
-      <section className="max-w-4xl mx-auto px-6 lg:px-10 pt-16 pb-10">
-        <div className="text-[10px] tracking-[0.4em] uppercase text-slate-500 mb-4 inline-flex items-center gap-2">
-          <Sparkles className="w-3 h-3 text-blue-600" /> Find Your Match
-        </div>
-        <h1 className="font-black uppercase tracking-tight leading-[0.9] text-[clamp(40px,7vw,88px)]">
-          <span className="block text-slate-900">What Are</span>
-          <span className="block text-blue-600">You Into?</span>
-        </h1>
-        <p className="mt-6 text-slate-600 max-w-2xl">Answer a few quick questions and we&apos;ll surface the internships that fit your interests, level, and timing.</p>
+    <PageWindow title="Match" icon={icon}>
+      <div className="mx-auto max-w-3xl px-5 py-8 sm:px-8">
+        <div className="eyebrow flex items-center gap-1.5"><Sparkles className="h-3 w-3 text-blue-600" /> Find your match</div>
+        <h1 className="mt-2 text-[28px] font-semibold tracking-tight text-slate-900 sm:text-[34px]">What are you into?</h1>
+        <p className="mt-1.5 text-[14px] text-slate-600">Four quick questions and we’ll rank the opportunities that fit your interests, level and timing.</p>
 
-        {/* Progress bar */}
-        <div className="mt-10 flex items-center gap-2">
-          {[1,2,3,4].map(s => (
-            <div key={s} className={`h-1 flex-1 rounded-full ${step >= s ? 'bg-blue-600' : 'bg-slate-200'}`} />
+        <div className="mt-6 flex items-center gap-1.5" aria-label={`Step ${step} of 4`}>
+          {[1, 2, 3, 4].map((s) => (
+            <div key={s} className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200">
+              <div className="h-full rounded-full bg-gradient-to-r from-blue-500 to-indigo-600 transition-all duration-500" style={{ width: step >= s ? '100%' : '0%' }} />
+            </div>
           ))}
         </div>
-        <div className="mt-3 text-xs font-mono text-slate-500">Step {step} of 4</div>
-      </section>
+        <div className="mt-2 font-mono text-[11px] text-slate-500">Step {step} of 4</div>
 
-      <section ref={stepRef} className="max-w-4xl mx-auto px-6 lg:px-10 pb-24">
-        {step === 1 && (
-          <div>
-            <h2 className="text-2xl md:text-3xl font-black tracking-tight text-slate-900">Pick fields that excite you</h2>
-            <p className="mt-2 text-slate-600 text-sm">Choose as many as you&apos;d like.</p>
-            <div className="mt-7 flex flex-wrap gap-2">
-              {FIELD_TAGS.map(t => {
-                const active = interests.includes(t);
-                return (
-                  <button
-                    key={t}
-                    onClick={() => toggleInterest(t)}
-                    className={`px-4 py-2 rounded-full text-sm font-medium border transition-colors ${active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'}`}
-                  >
-                    {active && <Check className="w-3.5 h-3.5 inline -mt-0.5 mr-1.5" />}
-                    {t}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-10 flex justify-end">
-              <button
-                disabled={interests.length === 0}
-                onClick={() => setStep(2)}
-                onMouseEnter={hoverPulseIn}
-                onMouseLeave={hoverPulseOut}
-                className="inline-flex items-center gap-2 bg-slate-900 text-white px-6 py-3 text-[12px] font-semibold tracking-[0.18em] uppercase rounded hover:bg-blue-600 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                Continue <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
+        <div className="mt-6 min-h-[300px]">
+          <AnimatePresence mode="wait">
+            <motion.div key={step} {...anim}>
+              {step === 1 && (
+                <>
+                  <h2 className="text-[19px] font-semibold text-slate-900">Pick the fields that excite you</h2>
+                  <p className="mt-1 text-[13px] text-slate-500">Choose as many as you like.</p>
+                  <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {CATEGORIES.filter((c) => COUNTS_BY_CATEGORY[c.slug] > 0).map((c) => {
+                      const active = interests.includes(c.slug);
+                      return (
+                        <button key={c.slug} type="button" aria-pressed={active} onClick={() => toggleInterest(c.slug)}
+                          className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all ${active ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
+                          <CategoryIcon category={c} size={32} />
+                          <span className="min-w-0 flex-1 text-[13px] font-medium leading-tight text-slate-800">{c.name}</span>
+                          {active && <Check className="h-4 w-4 flex-shrink-0 text-blue-600" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+              {step === 2 && (<><h2 className="mb-5 text-[19px] font-semibold text-slate-900">What’s your level?</h2><OptionCards options={GRADES} value={grade} onChange={setGrade} /></>)}
+              {step === 3 && (<><h2 className="mb-5 text-[19px] font-semibold text-slate-900">Where do you want to work?</h2><OptionCards options={LOCATION_PREFS} value={location} onChange={setLocation} /></>)}
+              {step === 4 && (<><h2 className="mb-5 text-[19px] font-semibold text-slate-900">When can you apply?</h2><OptionCards options={TIMING} value={timing} onChange={setTiming} /></>)}
+            </motion.div>
+          </AnimatePresence>
+        </div>
 
-        {step === 2 && (
-          <div>
-            <h2 className="text-2xl md:text-3xl font-black tracking-tight text-slate-900">What&apos;s your level?</h2>
-            <p className="mt-2 text-slate-600 text-sm">Pick the one that fits you best.</p>
-            <div className="mt-7 grid grid-cols-1 md:grid-cols-3 gap-4">
-              {GRADES.map(g => {
-                const active = grade === g.id;
-                return (
-                  <button
-                    key={g.id}
-                    onClick={() => setGrade(g.id)}
-                    className={`text-left rounded-xl border p-6 transition-all ${active ? 'border-slate-900 bg-slate-900 text-white shadow-lg' : 'border-slate-200 bg-white text-slate-900 hover:border-slate-400'}`}
-                  >
-                    <div className="text-lg font-bold">{g.label}</div>
-                    <div className={`mt-1 text-xs ${active ? 'text-blue-200' : 'text-slate-500'}`}>{g.id === 'HS' ? 'Grades 9–12' : g.id === 'College' ? 'Undergrad' : 'Show me everything'}</div>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-10 flex justify-between">
-              <button onClick={() => setStep(1)} className="text-sm text-slate-500 hover:text-slate-900">← Back</button>
-              <button
-                disabled={!grade}
-                onClick={() => setStep(3)}
-                onMouseEnter={hoverPulseIn}
-                onMouseLeave={hoverPulseOut}
-                className="inline-flex items-center gap-2 bg-slate-900 text-white px-6 py-3 text-[12px] font-semibold tracking-[0.18em] uppercase rounded hover:bg-blue-600 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                Continue <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {step === 3 && (
-          <div>
-            <h2 className="text-2xl md:text-3xl font-black tracking-tight text-slate-900">Where do you want to work?</h2>
-            <p className="mt-2 text-slate-600 text-sm">Pick your location preference.</p>
-            <div className="mt-7 grid grid-cols-1 md:grid-cols-3 gap-4">
-              {LOCATION_PREFS.map(g => {
-                const active = location === g.id;
-                return (
-                  <button
-                    key={g.id}
-                    onClick={() => setLocation(g.id)}
-                    className={`text-left rounded-xl border p-6 transition-all ${active ? 'border-slate-900 bg-slate-900 text-white shadow-lg' : 'border-slate-200 bg-white text-slate-900 hover:border-slate-400'}`}
-                  >
-                    <div className="text-lg font-bold">{g.label}</div>
-                    <div className={`mt-1 text-xs ${active ? 'text-blue-200' : 'text-slate-500'}`}>
-                      {g.id === 'Virtual' ? 'Work from anywhere' : g.id === 'InPerson' ? 'On-site programs' : 'Maximum options'}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-10 flex justify-between">
-              <button onClick={() => setStep(2)} className="text-sm text-slate-500 hover:text-slate-900">← Back</button>
-              <button
-                disabled={!location}
-                onClick={() => setStep(4)}
-                onMouseEnter={hoverPulseIn}
-                onMouseLeave={hoverPulseOut}
-                className="inline-flex items-center gap-2 bg-slate-900 text-white px-6 py-3 text-[12px] font-semibold tracking-[0.18em] uppercase rounded hover:bg-blue-600 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                Continue <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {step === 4 && (
-          <div>
-            <h2 className="text-2xl md:text-3xl font-black tracking-tight text-slate-900">When can you start?</h2>
-            <p className="mt-2 text-slate-600 text-sm">Choose your application timing preference.</p>
-            <div className="mt-7 grid grid-cols-1 md:grid-cols-3 gap-4">
-              {TIMING.map(g => {
-                const active = timing === g.id;
-                return (
-                  <button
-                    key={g.id}
-                    onClick={() => setTiming(g.id)}
-                    className={`text-left rounded-xl border p-6 transition-all ${active ? 'border-slate-900 bg-slate-900 text-white shadow-lg' : 'border-slate-200 bg-white text-slate-900 hover:border-slate-400'}`}
-                  >
-                    <div className="text-lg font-bold">{g.label}</div>
-                    <div className={`mt-1 text-xs ${active ? 'text-blue-200' : 'text-slate-500'}`}>
-                      {g.id === 'Rolling' ? 'Apply anytime' : g.id === 'Deadline' ? 'Plan ahead' : 'No preference'}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-10 flex justify-between items-center">
-              <button onClick={() => setStep(3)} className="text-sm text-slate-500 hover:text-slate-900">← Back</button>
-              <button
-                disabled={!canSubmit}
-                onClick={() => { setSubmitted(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                onMouseEnter={hoverPulseIn}
-                onMouseLeave={hoverPulseOut}
-                className="inline-flex items-center gap-2 bg-blue-600 text-white px-7 py-3 text-[12px] font-semibold tracking-[0.18em] uppercase rounded hover:bg-blue-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                Show My Matches <Sparkles className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
-    </div>
+        <div className="mt-8 flex items-center justify-between border-t border-slate-100 pt-5">
+          <button type="button" onClick={() => setStep((s) => s - 1)} disabled={step === 1} className="btn btn-ghost"><ArrowLeft className="h-4 w-4" /> Back</button>
+          {step < 4 ? (
+            <button type="button" disabled={!canNext} onClick={() => setStep((s) => s + 1)} className="btn btn-dark">Continue <ArrowRight className="h-4 w-4" /></button>
+          ) : (
+            <button type="button" disabled={!canNext} onClick={() => { setSubmitted(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="btn btn-primary">Show my matches <Sparkles className="h-4 w-4" /></button>
+          )}
+        </div>
+      </div>
+    </PageWindow>
   );
 }

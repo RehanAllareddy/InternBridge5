@@ -1,289 +1,359 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, Lock } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence } from 'framer-motion';
+import { ArrowRight, Search, Sparkles, LogIn, CalendarClock, Handshake, Lightbulb } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { STATS, FIELD_TAGS, LATEST_PLACEMENTS, FEATURED, IMPACT } from '../data/mock';
-import PartnersSection from '../components/PartnersSection';
-import useScrollReveal from '../hooks/useScrollReveal';
-import useStaggerReveal from '../hooks/useStaggerReveal';
-import useCountUp from '../hooks/useCountUp';
-import { hoverPulseIn, hoverPulseOut } from '../lib/motion';
+import { useDesktop } from '../context/DesktopContext';
+import { useSystem } from '../context/SystemContext';
+import { CATEGORIES, CATEGORY_BY_SLUG } from '../lib/categories';
+import { OPPORTUNITIES, COUNTS_BY_CATEGORY, LIVE_STATS, TYPES, monthsUntil, MONTHS } from '../lib/opportunities';
+import { PARTNERS } from '../data/partners';
+import { CategoryIcon } from '../components/os/AppIcon';
+import { BrandTile } from '../components/os/Brand';
+import DesktopWindow from '../components/os/DesktopWindow';
+import OrgLogo from '../components/os/OrgLogo';
+import OpportunityCard from '../components/opportunity/OpportunityCard';
+import { useNow, formatTime, formatDate } from '../components/os/Clock';
 
-const FIELD_COLORS = {
-  CS: 'bg-violet-500/20 text-violet-300 border-violet-500/30',
-  STEM: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
-  Medicine: 'bg-rose-500/20 text-rose-300 border-rose-500/30',
-  AI: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
-  Finance: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
-  Engineering: 'bg-sky-500/20 text-sky-300 border-sky-500/30',
-  Design: 'bg-pink-500/20 text-pink-300 border-pink-500/30',
-  Business: 'bg-orange-500/20 text-orange-300 border-orange-500/30',
-  Law: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
-  Research: 'bg-teal-500/20 text-teal-300 border-teal-500/30',
-};
+const PARTNER_FORM = 'https://form.typeform.com/to/qzET9mgP';
 
-const LIGHT_FIELD_COLORS = {
-  CS: 'bg-violet-50 text-violet-700 border-violet-100',
-  STEM: 'bg-blue-50 text-blue-700 border-blue-100',
-  Medicine: 'bg-rose-50 text-rose-700 border-rose-100',
-  AI: 'bg-emerald-50 text-emerald-700 border-emerald-100',
-  Finance: 'bg-amber-50 text-amber-700 border-amber-100',
-  Engineering: 'bg-sky-50 text-sky-700 border-sky-100',
-  Design: 'bg-pink-50 text-pink-700 border-pink-100',
-  Business: 'bg-orange-50 text-orange-700 border-orange-100',
-};
+/** Where to point people when a field has no verified listings yet. */
+const RELATED = { cybersecurity: ['computer-science', 'math-data'], psychology: ['research', 'medicine'] };
 
-function DarkFieldBadge({ field }) {
-  const cls = FIELD_COLORS[field] || 'bg-white/10 text-slate-300 border-white/10';
+const UPCOMING = OPPORTUNITIES
+  .filter((o) => o.deadlineMonth != null && o.linkKind !== 'broken')
+  .sort((a, b) => monthsUntil(a) - monthsUntil(b) || b.featured - a.featured || a.addedRank - b.addedRank)
+  .slice(0, 5);
+
+function greeting(d) {
+  const h = d.getHours();
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+const ICON_ROW_H = 98;
+
+/* ─── Desktop icon ─────────────────────────────────────────────────────── */
+function DesktopIcon({ category, onOpen, selected }) {
+  const count = COUNTS_BY_CATEGORY[category.slug];
   return (
-    <span className={`inline-block px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase rounded-full border ${cls}`}>
-      {field}
-    </span>
+    <button
+      type="button"
+      onClick={(e) => onOpen(category.slug, e.currentTarget.querySelector('[data-icon]').getBoundingClientRect())}
+      className={`group flex w-[84px] flex-col items-center gap-1 rounded-[3px] border px-1 pb-1 pt-1.5 text-center outline-none transition-colors duration-100 ${
+        selected
+          ? 'border-[rgba(170,205,250,0.75)] bg-[rgba(120,165,230,0.35)]'
+          : 'border-transparent hover:border-[rgba(170,205,250,0.45)] hover:bg-[rgba(120,165,230,0.18)] focus-visible:border-[rgba(170,205,250,0.75)] focus-visible:bg-[rgba(120,165,230,0.3)]'
+      }`}
+      aria-label={`Open ${category.full} (${count} opportunities)`}
+      title={`${category.full}\n${count} opportunit${count === 1 ? 'y' : 'ies'}`}
+    >
+      <span data-icon className="block transition-transform duration-100 group-active:scale-95">
+        <CategoryIcon category={category} size={48} shortcut />
+      </span>
+      <span className="line-clamp-2 text-[12px] leading-[1.25] text-white text-shadow-desktop">{category.name}</span>
+    </button>
   );
 }
 
-function LightFieldBadge({ field }) {
-  const cls = LIGHT_FIELD_COLORS[field] || 'bg-slate-100 text-slate-600 border-slate-200';
-  return (
-    <span className={`inline-block px-2.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase rounded-full border ${cls}`}>
-      {field}
-    </span>
-  );
-}
-
-export default function Home() {
-  const { user } = useAuth();
-  const statsRef = useStaggerReveal({ staggerMs: 80 });
-  const impactColRef = useScrollReveal();
-  const impactGridRef = useStaggerReveal({ staggerMs: 90 });
-  const featuredRef = useStaggerReveal({ staggerMs: 75 });
-  const ctaRef = useScrollReveal();
-
-  const opportunitiesRef = useCountUp(STATS.opportunities);
-  const fieldsRef = useCountUp(STATS.fields);
-  const locationsRef = useCountUp(STATS.locations);
+/* ─── Category window content ──────────────────────────────────────────── */
+function CategoryWindowBody({ category, onOpenFull, onOpenRelated }) {
+  const items = useMemo(() => OPPORTUNITIES.filter((o) => o.category === category.slug), [category.slug]);
+  const preview = useMemo(() => [...items].sort((a, b) => ((a.linkKind === 'broken') - (b.linkKind === 'broken')) || (b.featured - a.featured) || ((b.linkKind === 'program') - (a.linkKind === 'program')) || a.addedRank - b.addedRank).slice(0, 6), [items]);
+  const typeCounts = TYPES.map((t) => ({ ...t, n: items.filter((o) => o.type === t.id).length })).filter((t) => t.n);
 
   return (
-    <div className="bg-[#f8fafc] text-slate-900">
-
-      {/* ── DARK HERO ─────────────────────────────────────── */}
-      <div className="relative bg-slate-950 overflow-hidden">
-        <div className="absolute inset-0 bg-line-grid" />
-        <div className="absolute inset-0 pointer-events-none"
-          style={{ background: 'radial-gradient(ellipse 65% 80% at 10% 60%, rgba(37,99,235,0.18) 0%, transparent 70%)' }} />
-        <div className="absolute inset-0 pointer-events-none"
-          style={{ background: 'radial-gradient(ellipse 50% 60% at 85% 10%, rgba(99,102,241,0.12) 0%, transparent 65%)' }} />
-
-        <section className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-12 sm:pt-16 lg:pt-20 pb-16 sm:pb-20 lg:pb-24">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-start">
-
-            {/* Left */}
-            <div>
-              <div className="inline-flex items-center gap-2 text-[10px] tracking-[0.4em] uppercase text-blue-400 mb-6 sm:mb-8">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" />
-                {STATS.opportunities}+ Opportunities Live
-              </div>
-
-              <h1 className="font-black uppercase leading-[0.88] tracking-tight text-[clamp(48px,10vw,110px)]">
-                <span className="block text-white">Bridge</span>
-                <span className="block text-white">The</span>
-                <span className="block"
-                  style={{ background: 'linear-gradient(90deg, #60a5fa, #818cf8)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text' }}>
-                  Gap.
-                </span>
-              </h1>
-
-              <p className="mt-6 sm:mt-8 max-w-md text-slate-400 text-[14px] sm:text-[15px] leading-relaxed">
-                Discover amazing internship opportunities across STEM, law, arts, business, and more. Built for high school students ready to make an impact.
-              </p>
-
-              <div className="mt-6 sm:mt-8 flex flex-wrap items-center gap-2 sm:gap-3">
-                {user ? (
-                  <>
-                    <Link to="/internships" onMouseEnter={hoverPulseIn} onMouseLeave={hoverPulseOut}
-                      className="inline-flex items-center gap-2 bg-blue-600 text-white px-5 sm:px-6 py-3 text-[12px] font-semibold tracking-[0.18em] uppercase rounded-lg hover:bg-blue-500 transition-colors shadow-lg shadow-blue-600/25">
-                      Explore Internships <ArrowRight className="w-4 h-4" />
-                    </Link>
-                    <Link to="/match" onMouseEnter={hoverPulseIn} onMouseLeave={hoverPulseOut}
-                      className="inline-flex items-center gap-2 border border-white/20 text-white px-5 sm:px-6 py-3 text-[12px] font-semibold tracking-[0.18em] uppercase rounded-lg hover:border-white/40 hover:bg-white/5 transition-all">
-                      Find My Match
-                    </Link>
-                  </>
-                ) : (
-                  <>
-                    <Link to="/login" onMouseEnter={hoverPulseIn} onMouseLeave={hoverPulseOut}
-                      className="inline-flex items-center gap-2 bg-blue-600 text-white px-5 sm:px-6 py-3 text-[12px] font-semibold tracking-[0.18em] uppercase rounded-lg hover:bg-blue-500 transition-colors shadow-lg shadow-blue-600/25">
-                      Get Access — Free <ArrowRight className="w-4 h-4" />
-                    </Link>
-                    <Link to="/about" onMouseEnter={hoverPulseIn} onMouseLeave={hoverPulseOut}
-                      className="inline-flex items-center gap-2 border border-white/20 text-white/80 px-5 sm:px-6 py-3 text-[12px] font-semibold tracking-[0.18em] uppercase rounded-lg hover:border-white/40 hover:text-white transition-all">
-                      Learn More
-                    </Link>
-                  </>
-                )}
-              </div>
-
-              {!user && (
-                <div className="mt-4 inline-flex items-center gap-2 text-[11px] text-slate-500">
-                  <Lock className="w-3.5 h-3.5" />
-                  Sign in with Google · Always free
-                </div>
-              )}
-
-              {/* Field tags — wrap naturally on mobile */}
-              <div className="mt-8 flex flex-wrap gap-2">
-                {FIELD_TAGS.slice(0, 12).map(t => (
-                  <Link key={t}
-                    to={user ? `/internships?field=${encodeURIComponent(t)}` : '/login'}
-                    className="px-3 py-1.5 rounded-full text-xs font-medium border text-slate-400 hover:text-white hover:border-white/25 transition-all"
-                    style={{ backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.1)' }}>
-                    {t}
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            {/* Right - Latest Placements (hidden on mobile, shown on lg) */}
-            <div className="hidden lg:block lg:pl-8">
-              <div className="text-[10px] tracking-[0.4em] uppercase text-slate-500 mb-5">Latest Placements</div>
-              <ul>
-                {LATEST_PLACEMENTS.map((p, i) => (
-                  <li key={i} className="group flex items-center justify-between py-3.5 border-b border-white/[0.06] hover:border-white/15 transition-colors">
-                    <div className="flex items-center gap-3">
-                      <DarkFieldBadge field={p.field} />
-                      <span className="text-[13px] font-semibold text-slate-300 group-hover:text-white transition-colors">{p.title}</span>
-                      <span className="hidden xl:inline text-[12px] text-slate-600">— {p.location}</span>
-                    </div>
-                    <ArrowUpRight className="w-4 h-4 text-slate-700 group-hover:text-blue-400 transition-colors flex-shrink-0" />
-                  </li>
-                ))}
-              </ul>
-            </div>
+    <div className="flex min-h-full flex-col">
+      <div className="relative overflow-hidden px-5 pb-4 pt-5" style={{ background: `linear-gradient(135deg, ${category.from}1f, ${category.to}10)` }}>
+        <category.Icon className="absolute -right-6 -top-6 h-36 w-36 opacity-[0.07]" style={{ color: category.to }} />
+        <div className="flex items-center gap-4">
+          <CategoryIcon category={category} size={60} />
+          <div className="min-w-0">
+            <h2 id={`win-${category.slug}`} className="text-[19px] font-semibold tracking-tight text-slate-900">{category.full}</h2>
+            <p className="mt-0.5 text-[13px] leading-snug text-slate-600">{category.blurb}</p>
           </div>
-        </section>
-
+        </div>
+        {typeCounts.length > 0 && (
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {typeCounts.map((t) => (
+              <Link key={t.id} to={`/discover/${category.slug}?type=${t.id}`} className="chip bg-white/80 text-slate-700 ring-1 ring-inset ring-slate-900/10 hover:bg-white">
+                {t.plural} <span className="font-mono text-slate-400">{t.n}</span>
+              </Link>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* ── STATS — floats over hero boundary ─────────────── */}
-      <section className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 -mt-10 sm:-mt-14 pb-12 sm:pb-16 lg:pb-20">
-        <div ref={statsRef} className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-white rounded-2xl border border-slate-200/60 shadow-xl shadow-slate-900/10 px-6 sm:px-8 lg:px-12 py-8 sm:py-10 lg:py-12">
+      {items.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center px-8 py-10 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100"><Lightbulb className="h-5 w-5 text-slate-500" /></span>
+          <h3 className="mt-3 text-[15px] font-semibold text-slate-900">No verified listings here yet</h3>
+          <p className="mt-1 max-w-sm text-[13px] leading-relaxed text-slate-600">
+            We only list programs we can link to directly, so this field is still empty. Nearby fields have related opportunities.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {(RELATED[category.slug] || []).map((s) => (
+              <button key={s} type="button" onClick={(e) => onOpenRelated(s, e.currentTarget.getBoundingClientRect())} className="btn btn-sm btn-outline">
+                <CategoryIcon category={CATEGORY_BY_SLUG[s]} size={18} /> {CATEGORY_BY_SLUG[s].name}
+              </button>
+            ))}
+            <a href={PARTNER_FORM} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-ghost">Suggest a program ↗</a>
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 px-3 py-3">
+          <div className="eyebrow mb-1 px-2">Highlights</div>
+          <div>{preview.map((o) => <OpportunityCard key={o.slug} opportunity={o} variant="row" />)}</div>
+        </div>
+      )}
+
+      <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-slate-900/[0.06] bg-white/85 px-4 py-3 backdrop-blur">
+        <span className="font-mono text-[11px] text-slate-500">{items.length} listing{items.length === 1 ? '' : 's'}</span>
+        <button type="button" onClick={onOpenFull} className="btn btn-sm btn-primary">
+          Open {category.name} <ArrowRight className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Welcome window content ───────────────────────────────────────────── */
+function WelcomeBody({ user }) {
+  return (
+    <div className="flex min-h-full flex-col justify-between p-6 sm:p-8">
+      <div>
+        <p className="text-[clamp(18px,1.7vw,23px)] font-semibold leading-[1.3] tracking-[-0.02em] text-slate-900">
+          Real internships, research programs and competitions for high school &amp; college students, organized into apps. Open a field on the left to start.
+        </p>
+        <dl className="mt-6 grid grid-cols-3 gap-3">
           {[
-            { ref: opportunitiesRef, suffix: '+', l: 'Opportunities' },
-            { ref: fieldsRef, suffix: '+', l: 'Fields' },
-            { ref: locationsRef, suffix: '+', l: 'Locations' },
-            { v: STATS.gradeLevel, l: 'Grade Level', small: true },
-          ].map((s, i) => (
-            <div key={i} className="reveal text-center md:text-left">
-              <div className={`font-black tracking-tight text-slate-900 ${s.small ? 'text-2xl sm:text-3xl md:text-4xl pt-1 sm:pt-3' : 'text-4xl sm:text-5xl md:text-6xl'}`}>
-                {s.ref ? <><span ref={s.ref}>0</span>{s.suffix}</> : s.v}
-              </div>
-              <div className="mt-1.5 text-[9px] sm:text-[10px] tracking-[0.35em] uppercase text-slate-400">{s.l}</div>
+            [LIVE_STATS.opportunities, 'opportunities'],
+            [LIVE_STATS.fields, 'career fields'],
+            [LIVE_STATS.organizations, 'organizations'],
+          ].map(([n, l]) => (
+            <div key={l} className="rounded-xl border border-slate-200/80 bg-white/70 px-3 py-2.5">
+              <dt className="sr-only">{l}</dt>
+              <dd className="text-[22px] font-semibold tracking-tight text-slate-900">{n}</dd>
+              <div className="font-mono text-[10.5px] uppercase tracking-wider text-slate-500">{l}</div>
             </div>
           ))}
-        </div>
-      </section>
-
-      {/* ── IMPACT ────────────────────────────────────────── */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pb-16 sm:pb-20 lg:pb-24">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-10 items-start">
-          <div ref={impactColRef} className="reveal lg:col-span-1">
-            <div className="text-[10px] tracking-[0.4em] uppercase text-slate-400 mb-4">Our Impact</div>
-            <h2 className="font-black uppercase leading-[0.95] tracking-tight text-[clamp(32px,6vw,64px)] text-slate-900">
-              Real <span className="text-blue-600">Reach.</span>
-              <br />Real Results.
-            </h2>
-            <p className="mt-5 text-slate-500 text-[14px] sm:text-[15px] leading-relaxed max-w-md">
-              We&apos;re not just a directory. We&apos;ve actively shaped student journeys, built a growing community, and collaborated with peers from top universities.
-            </p>
-          </div>
-          <div ref={impactGridRef} className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {IMPACT.map((s, i) => (
-              <div key={i}
-                className="reveal rounded-2xl border border-slate-200 bg-white p-6 sm:p-7 hover:border-blue-400 hover:shadow-lg hover:shadow-blue-50 transition-all">
-                <div className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-slate-900">{s.value}</div>
-                <div className="mt-3 text-[10px] tracking-[0.3em] uppercase font-semibold text-blue-600">{s.label}</div>
-                <p className="mt-3 text-sm text-slate-500 leading-relaxed">{s.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── FEATURED ──────────────────────────────────────── */}
-      <section className="bg-[#f8fafc] border-y border-slate-200 py-16 sm:py-20 lg:py-24">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10">
-          <div className="flex items-end justify-between mb-8 sm:mb-10">
-            <div>
-              <div className="text-[10px] tracking-[0.4em] uppercase text-slate-400 mb-3">Trending Now</div>
-              <h2 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight text-slate-900">Featured Opportunities</h2>
-            </div>
-            <Link to={user ? '/internships' : '/login'}
-              className="hidden sm:inline-flex items-center gap-2 text-[12px] font-semibold tracking-[0.18em] uppercase text-slate-500 hover:text-blue-600 transition-colors flex-shrink-0 ml-4">
-              View All <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-          <div ref={featuredRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {FEATURED.map((f, i) => (
-              <div key={i}
-                className="reveal group rounded-2xl border border-slate-200 bg-[#f8fafc] p-5 sm:p-6 hover:border-blue-400 hover:bg-white hover:shadow-lg hover:shadow-blue-50/80 transition-all">
-                <LightFieldBadge field={f.field} />
-                <h3 className="mt-3 text-[14px] sm:text-[15px] font-bold text-slate-900 group-hover:text-blue-600 leading-snug transition-colors">{f.title}</h3>
-                <div className="mt-5 pt-4 border-t border-slate-200 flex items-center justify-between">
-                  <span className="text-[11px] font-mono text-slate-400">{f.location} · {f.deadline}</span>
-                  {user ? (
-                    <a href={f.url} target="_blank" rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 touch-manipulation py-1">
-                      Apply <ArrowUpRight className="w-3.5 h-3.5" />
-                    </a>
-                  ) : (
-                    <Link to="/login"
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-blue-600 transition-colors py-1">
-                      <Lock className="w-3 h-3" /> Sign in
-                    </Link>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-          {/* Mobile "View All" */}
-          <div className="sm:hidden mt-6 text-center">
-            <Link to={user ? '/internships' : '/login'}
-              className="inline-flex items-center gap-2 text-[12px] font-semibold tracking-[0.18em] uppercase text-slate-500 hover:text-blue-600 transition-colors">
-              View All Opportunities <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* ── PARTNERS ──────────────────────────────────────── */}
-      <PartnersSection compact />
-
-      {/* ── CTA ───────────────────────────────────────────── */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-16 sm:py-20 lg:py-24">
-        <div ref={ctaRef} className="reveal relative rounded-2xl sm:rounded-3xl bg-slate-950 overflow-hidden px-6 sm:px-10 py-12 sm:py-14 lg:py-16 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
-          <div className="absolute inset-0 bg-line-grid" />
-          <div className="absolute inset-0 pointer-events-none"
-            style={{ background: 'radial-gradient(ellipse 60% 80% at 5% 50%, rgba(37,99,235,0.2) 0%, transparent 65%)' }} />
-          <div className="relative">
-            <div className="text-[10px] tracking-[0.4em] uppercase text-slate-500 mb-4">Your Future Starts Now</div>
-            <h2 className="font-black uppercase leading-[0.9] tracking-tight text-[clamp(32px,6vw,72px)] text-white">
-              Ready To<br />
-              <span style={{ background: 'linear-gradient(90deg, #60a5fa, #818cf8)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text' }}>
-                Launch?
-              </span>
-            </h2>
-            <p className="mt-5 text-slate-400 text-[14px] sm:text-[15px] leading-relaxed max-w-md">
-              We&apos;re on a mission to democratize access to career-building experiences. No matter your background, zip code, or connections.
-            </p>
-          </div>
-          <div className="relative flex-shrink-0 w-full lg:w-auto">
-            <Link to={user ? '/internships' : '/login'} onMouseEnter={hoverPulseIn} onMouseLeave={hoverPulseOut}
-              className="w-full lg:w-auto inline-flex items-center justify-center gap-2 bg-blue-600 text-white px-7 sm:px-8 py-4 text-[13px] font-semibold tracking-[0.18em] uppercase rounded-xl hover:bg-blue-500 transition-colors shadow-lg shadow-blue-600/30">
-              {user ? 'Explore All Internships' : 'Get Free Access'} <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-        </div>
-      </section>
+        </dl>
+      </div>
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        {user ? (
+          <>
+            <Link to="/discover" className="btn btn-primary">Open Discover <ArrowRight className="h-4 w-4" /></Link>
+            <Link to="/match" className="btn btn-outline"><Sparkles className="h-4 w-4 text-blue-600" /> Find my match</Link>
+          </>
+        ) : (
+          <>
+            <Link to="/login" className="btn btn-primary"><LogIn className="h-4 w-4" /> Sign in free with Google</Link>
+            <Link to="/about" className="btn btn-ghost">How it works</Link>
+          </>
+        )}
+      </div>
     </div>
+  );
+}
+
+/* ─── Widgets ──────────────────────────────────────────────────────────── */
+function DeadlinesWidget({ dark = false }) {
+  return (
+    <section className={`${dark ? 'glass-dark' : 'glass-light shadow-lg'} rounded-2xl p-3`} aria-labelledby="w-deadlines">
+      <div className="flex items-center gap-2 px-1 pb-2">
+        <CalendarClock className={`h-4 w-4 ${dark ? 'text-sky-300' : 'text-blue-600'}`} />
+        <h2 id="w-deadlines" className={`text-[12.5px] font-semibold ${dark ? 'text-white' : 'text-slate-900'}`}>Usually due soon</h2>
+      </div>
+      <ul className="space-y-0.5">
+        {UPCOMING.map((o) => (
+          <li key={o.slug}>
+            <Link to={`/opportunity/${o.slug}`} className={`flex items-center gap-2.5 rounded-xl px-1.5 py-1.5 ${dark ? 'hover:bg-white/10' : 'hover:bg-slate-900/[0.04]'}`}>
+              <OrgLogo opportunity={o} size={28} />
+              <span className={`line-clamp-2 min-w-0 flex-1 text-[12.5px] leading-snug ${dark ? 'text-white/90' : 'text-slate-800'}`}>{o.title}</span>
+              <span className="rounded-md bg-blue-600 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">{MONTHS[o.deadlineMonth]}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function PartnersWidget() {
+  return (
+    <section className="glass-light rounded-2xl p-3 shadow-lg" aria-labelledby="w-partners">
+      <div className="flex items-center justify-between px-1 pb-2">
+        <div className="flex items-center gap-2">
+          <Handshake className="h-4 w-4 text-blue-600" />
+          <h2 id="w-partners" className="text-[12.5px] font-semibold text-slate-900">Partner network</h2>
+        </div>
+        <Link to="/partners" className="text-[11.5px] text-slate-500 hover:text-slate-900">View all</Link>
+      </div>
+      <div className="grid grid-cols-6 gap-1.5">
+        {PARTNERS.map((p) => (
+          <Link key={p.id} to="/partners" title={p.name} className="aspect-square overflow-hidden rounded-lg bg-white ring-1 ring-slate-900/10 transition-transform hover:scale-105">
+            <img src={p.logo} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ─── Mobile launcher ──────────────────────────────────────────────────── */
+function MobileLauncher({ user }) {
+  const now = useNow();
+  const { openStart } = useSystem();
+  return (
+    <div className="mx-auto max-w-3xl px-4 pb-28 pt-[calc(var(--topbar-h)+1.5rem)] lg:hidden">
+      <div className="text-white">
+        <div className="text-[52px] font-semibold leading-none tracking-tight tabular-nums text-shadow-desktop">{formatTime(now)}</div>
+        <div className="mt-1 text-[15px] font-medium text-white/85 text-shadow-desktop">{formatDate(now, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
+        <p className="mt-4 text-[14px] leading-relaxed text-white/80">
+          {greeting(now)}{user?.displayName ? `, ${user.displayName.split(' ')[0]}` : ''}. {LIVE_STATS.opportunities} real opportunities across {LIVE_STATS.fields} fields.
+        </p>
+      </div>
+
+      <button type="button" onClick={() => openStart()} className="glass-light mt-5 flex h-12 w-full items-center gap-3 rounded-2xl px-4 text-left text-[14px] text-slate-500 shadow-lg">
+        <Search className="h-4 w-4" /> Search programs, organizations…
+      </button>
+
+      <h2 className="sr-only">Career fields</h2>
+      <div className="mt-6 grid grid-cols-4 gap-x-2 gap-y-5 sm:grid-cols-6">
+        {CATEGORIES.map((c) => (
+          <Link key={c.slug} to={`/discover/${c.slug}`} className="flex flex-col items-center gap-1.5 text-center active:scale-95 transition-transform">
+            <CategoryIcon category={c} size={58} />
+            <span className="line-clamp-2 text-[11.5px] font-bold leading-tight text-white text-shadow-desktop">{c.name}</span>
+          </Link>
+        ))}
+      </div>
+
+      {!user && (
+        <div className="glass-light mt-7 rounded-2xl p-4">
+          <div className="flex items-center gap-3">
+            <BrandTile size={40} />
+            <div className="min-w-0 flex-1">
+              <div className="text-[14px] font-semibold text-slate-900">Free with Google sign-in</div>
+              <div className="text-[12.5px] text-slate-600">Unlock apply links, filters and saved lists.</div>
+            </div>
+          </div>
+          <Link to="/login" className="btn btn-primary mt-3 w-full">Sign in</Link>
+        </div>
+      )}
+
+      <div className="mt-5"><DeadlinesWidget /></div>
+    </div>
+  );
+}
+
+/* ─── Desktop (md+) ────────────────────────────────────────────────────── */
+export default function Home() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const desk = useDesktop();
+  const [welcome, setWelcome] = useState(() => {
+    try { return sessionStorage.getItem('ib.welcomeClosed') !== '1'; } catch { return true; }
+  });
+  const [welcomeZ, setWelcomeZ] = useState(5);
+  const [welcomePos, setWelcomePos] = useState(null);
+  const [vw, setVw] = useState(() => window.innerWidth);
+  const [vh, setVh] = useState(() => window.innerHeight);
+
+  useEffect(() => {
+    document.title = 'InternBridge — real internships & programs for students';
+    const onResize = () => { setVw(window.innerWidth); setVh(window.innerHeight); };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Icons fill columns top-to-bottom; on shorter laptop screens that means more columns,
+  // so windows open to the right of however many columns there actually are.
+  const iconRows = Math.max(1, Math.floor((vh - 40 - 48 - 16 + 2) / (ICON_ROW_H + 2)));
+  const iconCols = Math.ceil(CATEGORIES.length / iconRows);
+  const iconAreaW = iconCols * 86 + 16;
+  const welcomeDefault = { x: Math.max(iconAreaW + 24, Math.min(vw - 380 - 640, (vw - 640) / 2 + 40)), y: vh < 800 ? 64 : 96 };
+  const windowBase = { x: Math.max(iconAreaW + 8, Math.min(vw - 640, iconAreaW + 80)), y: 64 };
+  // Widgets only when they fit beside the icons and a window.
+  const showWidgets = vw >= iconAreaW + 620 + 340;
+
+  const openCategory = (slug, rect) => desk.open(slug, rect);
+  const closeWelcome = () => { setWelcome(false); try { sessionStorage.setItem('ib.welcomeClosed', '1'); } catch { /* ignore */ } };
+  const welcomeFocused = desk.topId == null || welcomeZ > Math.max(0, ...desk.windows.filter((w) => !w.minimized).map((w) => w.z));
+
+  return (
+    <>
+      <MobileLauncher user={user} />
+
+      <div className="fixed inset-0 hidden lg:block" style={{ top: 'var(--topbar-h)' }}>
+        {/* Icon grid: fills columns top-to-bottom like a real desktop */}
+        <nav
+          aria-label="Career field apps"
+          className="absolute left-2 top-2 grid grid-flow-col content-start gap-x-0.5 gap-y-0.5"
+          style={{ gridTemplateRows: `repeat(auto-fill, ${ICON_ROW_H}px)`, height: 'calc(100vh - var(--topbar-h) - var(--taskbar-h) - 16px)' }}
+        >
+          {CATEGORIES.map((c) => <DesktopIcon key={c.slug} category={c} onOpen={openCategory} selected={desk.topId === c.slug && !welcomeFocused} />)}
+        </nav>
+
+        {showWidgets && (
+          <aside aria-label="Widgets" className="absolute right-4 top-4 w-[300px] space-y-3">
+            <DeadlinesWidget />
+            <PartnersWidget />
+          </aside>
+        )}
+
+        {/* Windows */}
+        <div className="pointer-events-none absolute inset-0 [&>*]:pointer-events-auto" style={{ top: 'calc(-1 * var(--topbar-h))' }}>
+          <AnimatePresence>
+            {welcome && (
+              <DesktopWindow
+                key="welcome"
+                title="Welcome — InternBridge"
+                icon={<BrandTile size={20} />}
+                pos={welcomePos || welcomeDefault}
+                onMove={setWelcomePos}
+                z={welcomeZ}
+                focused={welcomeFocused}
+                onFocus={() => setWelcomeZ(desk.bumpZ())}
+                onClose={closeWelcome}
+                onMinimize={closeWelcome}
+                onMaximize={() => navigate(user ? '/discover' : '/about')}
+                width={620}
+                height={370}
+              >
+                <WelcomeBody user={user} />
+              </DesktopWindow>
+            )}
+            {desk.windows.filter((w) => !w.minimized).map((w) => {
+              const c = CATEGORY_BY_SLUG[w.id];
+              const pos = w.pos || { x: windowBase.x + w.offset.x, y: windowBase.y + 40 + w.offset.y };
+              return (
+                <DesktopWindow
+                  key={w.id}
+                  title={c.full}
+                  icon={<CategoryIcon category={c} size={20} />}
+                  pos={pos}
+                  onMove={(p) => desk.move(w.id, p)}
+                  z={w.z}
+                  focused={desk.topId === w.id && !welcomeFocused}
+                  onFocus={() => { if (desk.topId !== w.id || welcomeFocused) desk.focus(w.id); }}
+                  onClose={() => desk.close(w.id)}
+                  onMinimize={() => desk.minimize(w.id)}
+                  onMaximize={() => navigate(`/discover/${w.id}`)}
+                  origin={w.origin}
+                  labelledBy={`win-${w.id}`}
+                  width={600}
+                  height={560}
+                >
+                  <CategoryWindowBody
+                    category={c}
+                    onOpenFull={() => navigate(`/discover/${w.id}`)}
+                    onOpenRelated={openCategory}
+                  />
+                </DesktopWindow>
+              );
+            })}
+          </AnimatePresence>
+        </div>
+      </div>
+    </>
   );
 }

@@ -8,8 +8,11 @@ export default function ProtectedRoute({ children }) {
 
   if (user === undefined) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white">
-        <div className="w-6 h-6 rounded-full border-2 border-slate-900 border-t-transparent animate-spin" />
+      <div className="flex min-h-screen items-center justify-center" role="status" aria-live="polite">
+        <div className="glass-dark flex items-center gap-3 rounded-2xl px-5 py-4 text-[13px] text-white/85">
+          <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+          Loading…
+        </div>
       </div>
     );
   }

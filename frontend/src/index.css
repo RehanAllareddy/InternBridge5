@@ -1,51 +1,187 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-body {
-    margin: 0;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    background: #ffffff;
-}
-
-code, .font-mono {
-    font-family: 'JetBrains Mono', source-code-pro, Menlo, Monaco, Consolas, monospace;
-}
-
+/* ───────────────────────────────────────────────────────────────────────────
+   InternBridge OS — design tokens
+   Navy night → bridge blue → indigo, with a warm amber signal colour used
+   sparingly (deadlines, highlights). Surfaces are frosted white "windows"
+   floating over the wallpaper; chrome (taskbar, menus) is dark glass.
+   ─────────────────────────────────────────────────────────────────────────── */
 @layer base {
   :root {
-        --background: 0 0% 100%;
-        --foreground: 222 47% 11%;
-        --card: 0 0% 100%;
-        --card-foreground: 222 47% 11%;
-        --popover: 0 0% 100%;
-        --popover-foreground: 222 47% 11%;
-        --primary: 222 47% 11%;
-        --primary-foreground: 0 0% 98%;
-        --secondary: 210 40% 96.1%;
-        --secondary-foreground: 222 47% 11%;
-        --muted: 210 40% 96.1%;
-        --muted-foreground: 215 16% 47%;
-        --accent: 210 40% 96.1%;
-        --accent-foreground: 222 47% 11%;
-        --destructive: 0 84.2% 60.2%;
-        --destructive-foreground: 0 0% 98%;
-        --border: 214 32% 91%;
-        --input: 214 32% 91%;
-        --ring: 222 47% 11%;
-        --radius: 0.5rem;
-    }
+    --ib-navy: 222 58% 10%;      /* #0b1326 */
+    --ib-blue: 221 83% 53%;      /* #2563eb */
+    --ib-sky: 213 94% 68%;       /* #60a5fa */
+    --ib-indigo: 239 84% 67%;    /* #6366f1 */
+    --ib-amber: 38 92% 50%;      /* #f59e0b */
+
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 221 83% 53%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 214 32% 95%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 214 32% 95%;
+    --muted-foreground: 215 16% 42%;
+    --accent: 214 95% 96%;
+    --accent-foreground: 221 83% 40%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 214 28% 89%;
+    --input: 214 28% 86%;
+    --ring: 221 83% 53%;
+    --radius: 0.75rem;
+
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --topbar-h: 2.5rem;
+    --taskbar-h: 3rem;
+  }
+
+  * { @apply border-border; }
+
+  html { -webkit-text-size-adjust: 100%; }
+  html { background: #0a1430; }
+  body { background: transparent; }
+  body {
+    @apply text-foreground;
+    margin: 0;
+    font-family: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-feature-settings: 'ss01', 'cv11';
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+  code, kbd, .font-mono { font-family: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace; }
+  ::selection { background: #2563eb; color: #fff; }
+
+  :focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; border-radius: 6px; }
 }
 
-@layer base {
-  * {
-    @apply border-border;
-    }
-  body {
-    @apply bg-background text-foreground;
-    }
+@layer components {
+  /* Frosted application window surface */
+  .window {
+    @apply relative rounded-2xl border border-white/70 bg-white/[0.88] text-slate-900;
+    backdrop-filter: blur(28px) saturate(160%);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    box-shadow:
+      0 0 0 1px rgba(15, 23, 42, 0.06),
+      0 1px 2px rgba(15, 23, 42, 0.06),
+      0 24px 64px -12px rgba(2, 6, 23, 0.45);
+  }
+  .window-titlebar {
+    @apply flex h-11 items-center gap-3 border-b border-slate-900/[0.06] px-3 select-none;
+    background: linear-gradient(to bottom, rgba(255,255,255,0.75), rgba(241,245,249,0.6));
+  }
+  .window-title { @apply text-[12.5px] font-semibold text-slate-600 truncate; }
+
+  /* Dark glass chrome: taskbar, menus, start panel */
+  .glass-dark {
+    @apply border border-white/10 text-white;
+    background: rgba(11, 19, 38, 0.62);
+    backdrop-filter: blur(24px) saturate(170%);
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+  }
+  .glass-light {
+    @apply border border-white/60;
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+  }
+
+  /* Buttons */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 h-10 text-[13px] font-semibold
+           transition-[background-color,box-shadow,transform,color,border-color] duration-200
+           active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 touch-manipulation whitespace-nowrap;
+  }
+  .btn-sm { @apply h-8 px-3 text-[12px] rounded-lg; }
+  .btn-lg { @apply h-12 px-6 text-[14px]; }
+  .btn-primary {
+    @apply bg-blue-600 text-white hover:bg-blue-500;
+    box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 0 6px 18px -6px rgba(37, 99, 235, 0.65);
+  }
+  .btn-dark { @apply bg-slate-900 text-white hover:bg-slate-800; }
+  .btn-outline { @apply border border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50; }
+  .btn-ghost { @apply text-slate-600 hover:bg-slate-900/[0.05] hover:text-slate-900; }
+  .btn-glass { @apply border border-white/20 bg-white/10 text-white hover:bg-white/20; }
+
+  /* Inputs */
+  .field {
+    @apply h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[13px] text-slate-900
+           placeholder:text-slate-400 transition-colors focus:border-blue-500 focus:outline-none focus:ring-4 focus:ring-blue-500/15;
+  }
+  select.field {
+    @apply appearance-none pr-8 cursor-pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+  }
+
+  /* Small labels */
+  .eyebrow { @apply font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500; }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 h-6 text-[11px] font-medium whitespace-nowrap;
+  }
+
+  /* Segmented control */
+  .segmented { @apply inline-flex rounded-xl bg-slate-900/[0.05] p-1 gap-0.5; }
+  .segmented > button {
+    @apply rounded-lg px-3 h-8 text-[12px] font-medium text-slate-600 transition-all hover:text-slate-900 whitespace-nowrap;
+  }
+  .segmented > button[aria-pressed='true'] { @apply bg-white text-slate-900 shadow-sm; }
 }
+
+@layer utilities {
+  .text-shadow-desktop { text-shadow: 0 1px 2px rgba(0,0,0,0.65), 0 0 12px rgba(0,0,0,0.35); }
+  .scrollbar-none { scrollbar-width: none; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
+  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+}
+
+/* Thin scrollbars inside windows */
+.window ::-webkit-scrollbar { width: 10px; height: 10px; }
+.window ::-webkit-scrollbar-thumb { background: rgba(100,116,139,0.35); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+
+/* Reduced motion: honour both the OS setting and the in-app setting (html.reduce-motion) */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
+  animation-duration: 0.01ms !important; transition-duration: 0.01ms !important;
+}
+
+/* Keyframes used by a few CSS-only effects */
+@keyframes ib-pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+.animate-pop { animation: ib-pop 0.28s var(--ease-out) both; }
+@keyframes ib-shimmer { 100% { transform: translateX(100%); } }
+.skeleton { position: relative; overflow: hidden; background: #e2e8f0; }
+.skeleton::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255,255,255,0.6), transparent); animation: ib-shimmer 1.4s infinite; }
+@keyframes ib-drift { 0%, 100% { transform: translate3d(0,0,0); } 50% { transform: translate3d(0,-10px,0); } }
+
+/* Boot screen spinner: five dots chasing round a ring */
+.boot-spinner { position: absolute; width: 38px; height: 38px; }
+.boot-spinner span { position: absolute; inset: 0; animation: ib-orbit 2.1s cubic-bezier(0.5, 0.15, 0.3, 1) infinite; }
+.boot-spinner span::before { content: ''; position: absolute; top: 0; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 999px; background: #e0ecff; box-shadow: 0 0 6px rgba(147,197,253,0.8); }
+@keyframes ib-orbit { 0% { transform: rotate(0deg); opacity: 0; } 8% { opacity: 1; } 80% { opacity: 1; } 100% { transform: rotate(720deg); opacity: 0; } }
+
+/* Sign-in screen: field icons orbiting the account tile */
+.signin-orbit { animation: ib-spin 60s linear infinite; }
+.signin-orbit-item { animation: ib-spin 60s linear infinite reverse; }
+@keyframes ib-spin { to { transform: rotate(360deg); } }
+.text-gradient-sweep { background: linear-gradient(100deg, #93c5fd 0%, #ffffff 35%, #60a5fa 55%, #c7d2fe 80%, #93c5fd 100%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: ib-sweep 7s ease-in-out infinite alternate; }
+@keyframes ib-sweep { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
+
+/* Guest preview timer: last-10-seconds pulse */
+@keyframes ib-guest-pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 14px 40px -10px rgba(2, 6, 23, 0.55), 0 0 0 0 rgba(239, 68, 68, 0.45); }
+  50% { transform: scale(1.04); box-shadow: 0 14px 40px -10px rgba(2, 6, 23, 0.55), 0 0 0 10px rgba(239, 68, 68, 0); }
+}
+@media (prefers-reduced-motion: reduce) { [role='timer'] { animation: none !important; } }
